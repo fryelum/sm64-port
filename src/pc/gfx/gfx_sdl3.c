@@ -1,6 +1,6 @@
 #include "../compat.h"
 
-#if !defined(__linux__) && !defined(__BSD__) && defined(ENABLE_OPENGL)
+#if defined(ENABLE_OPENGL)
 
 #ifdef __MINGW32__
 #define FOR_WINDOWS 1
@@ -14,15 +14,17 @@
 #define GL_GLEXT_PROTOTYPES 1
 #include "SDL_opengl.h"
 #else
-#include <SDL2/SDL.h>
+#include <SDL3/SDL.h>
 #define GL_GLEXT_PROTOTYPES 1
-#include <SDL2/SDL_opengles2.h>
+#include <SDL3/SDL_opengles2.h>
 #endif
 
 #include "gfx_window_manager_api.h"
 #include "gfx_screen_config.h"
+#include <stdlib.h>
+#include <stdio.h>
 
-#define GFX_API_NAME "SDL2 - OpenGL"
+#define GFX_API_NAME "SDL3 - OpenGL"
 
 static SDL_Window *wnd;
 static int inverted_scancode_table[512];
@@ -92,11 +94,10 @@ static void set_fullscreen(bool on, bool call_callback) {
     }
     fullscreen_state = on;
 
-    if (on) {
-        SDL_DisplayMode mode;
-        SDL_GetDesktopDisplayMode(0, &mode);
-        window_width = mode.w;
-        window_height = mode.h;
+	const SDL_DisplayMode *mode = SDL_GetDesktopDisplayMode(SDL_GetPrimaryDisplay());
+    if (on && mode != NULL) {
+        window_width = mode->w;
+        window_height = mode->h;
     } else {
         window_width = DESIRED_SCREEN_WIDTH;
         window_height = DESIRED_SCREEN_HEIGHT;
@@ -117,7 +118,7 @@ int test_vsync(void) {
     // first send in four dummy frames to hopefully fill the queue.
     // This method will fail if the refresh rate is changed, which, in
     // combination with that we can't control the queue size (i.e. lag)
-    // is a reason this generic SDL2 backend should only be used as last resort.
+    // is a reason this generic SDL3 backend should only be used as last resort.
     Uint32 start;
     Uint32 end;
 
@@ -164,8 +165,7 @@ static void gfx_sdl_init(const char *game_name, bool start_in_fullscreen) {
     char title[512];
     int len = sprintf(title, "%s (%s)", game_name, GFX_API_NAME);
 
-    wnd = SDL_CreateWindow(title, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-            window_width, window_height, SDL_WINDOW_OPENGL | SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE);
+    wnd = SDL_CreateWindow(title, window_width, window_height, SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE);
 
     if (start_in_fullscreen) {
         set_fullscreen(true, false);
@@ -244,25 +244,22 @@ static void gfx_sdl_handle_events(void) {
     while (SDL_PollEvent(&event)) {
         switch (event.type) {
 #ifndef TARGET_WEB
-            // Scancodes are broken in Emscripten SDL2: https://bugzilla.libsdl.org/show_bug.cgi?id=3259
-            case SDL_KEYDOWN:
-                if (event.key.keysym.sym == SDLK_F10) {
+            case SDL_EVENT_KEY_DOWN:
+                if (event.key.scancode == SDLK_F10) {
                     set_fullscreen(!fullscreen_state, true);
                     break;
                 }
-                gfx_sdl_onkeydown(event.key.keysym.scancode);
+                gfx_sdl_onkeydown(event.key.scancode);
                 break;
-            case SDL_KEYUP:
-                gfx_sdl_onkeyup(event.key.keysym.scancode);
+            case SDL_EVENT_KEY_UP:
+                gfx_sdl_onkeyup(event.key.scancode);
                 break;
 #endif
-            case SDL_WINDOWEVENT:
-                if (event.window.event == SDL_WINDOWEVENT_SIZE_CHANGED) {
-                    window_width = event.window.data1;
-                    window_height = event.window.data2;
-                }
+            case SDL_EVENT_WINDOW_RESIZED:
+                window_width = event.window.data1;
+                window_height = event.window.data2;
                 break;
-            case SDL_QUIT:
+            case SDL_EVENT_QUIT:
                 exit(0);
         }
     }

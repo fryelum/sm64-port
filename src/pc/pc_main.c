@@ -15,14 +15,11 @@
 #include "gfx/gfx_direct3d11.h"
 #include "gfx/gfx_direct3d12.h"
 #include "gfx/gfx_dxgi.h"
-#include "gfx/gfx_glx.h"
 #include "gfx/gfx_sdl.h"
 #include "gfx/gfx_dummy.h"
 
 #include "audio/audio_api.h"
 #include "audio/audio_wasapi.h"
-#include "audio/audio_pulse.h"
-#include "audio/audio_alsa.h"
 #include "audio/audio_sdl.h"
 #include "audio/audio_null.h"
 
@@ -166,11 +163,7 @@ void main_func(void) {
     wm_api = &gfx_dxgi_api;
 #elif defined(ENABLE_OPENGL)
     rendering_api = &gfx_opengl_api;
-    #if defined(__linux__) || defined(__BSD__)
-        wm_api = &gfx_glx;
-    #else
-        wm_api = &gfx_sdl;
-    #endif
+    wm_api = &gfx_sdl;
 #elif defined(ENABLE_GFX_DUMMY)
     rendering_api = &gfx_dummy_renderer_api;
     wm_api = &gfx_dummy_wm_api;
@@ -186,21 +179,9 @@ void main_func(void) {
         audio_api = &audio_wasapi;
     }
 #endif
-#if HAVE_PULSE_AUDIO
-    if (audio_api == NULL && audio_pulse.init()) {
-        audio_api = &audio_pulse;
-    }
-#endif
-#if HAVE_ALSA
-    if (audio_api == NULL && audio_alsa.init()) {
-        audio_api = &audio_alsa;
-    }
-#endif
-#ifdef TARGET_WEB
     if (audio_api == NULL && audio_sdl.init()) {
         audio_api = &audio_sdl;
     }
-#endif
     if (audio_api == NULL) {
         audio_api = &audio_null;
     }
