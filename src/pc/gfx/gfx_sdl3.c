@@ -28,7 +28,6 @@
 
 static SDL_Window *wnd;
 static int inverted_scancode_table[512];
-static int vsync_enabled = 0;
 static unsigned int window_width = DESIRED_SCREEN_WIDTH;
 static unsigned int window_height = DESIRED_SCREEN_HEIGHT;
 static bool fullscreen_state;
@@ -102,54 +101,11 @@ static void set_fullscreen(bool on, bool call_callback) {
         window_width = DESIRED_SCREEN_WIDTH;
         window_height = DESIRED_SCREEN_HEIGHT;
     }
-    SDL_SetWindowSize(wnd, window_width, window_height);
     SDL_SetWindowFullscreen(wnd, on ? SDL_WINDOW_FULLSCREEN : 0);
+    SDL_SetWindowSize(wnd, window_width, window_height);
 
     if (on_fullscreen_changed_callback != NULL && call_callback) {
         on_fullscreen_changed_callback(on);
-    }
-}
-
-int test_vsync(void) {
-    // Even if SDL_GL_SetSwapInterval succeeds, it doesn't mean that VSync actually works.
-    // A 60 Hz monitor should have a swap interval of 16.67 milliseconds.
-    // Try to detect the length of a vsync by swapping buffers some times.
-    // Since the graphics card may enqueue a fixed number of frames,
-    // first send in four dummy frames to hopefully fill the queue.
-    // This method will fail if the refresh rate is changed, which, in
-    // combination with that we can't control the queue size (i.e. lag)
-    // is a reason this generic SDL3 backend should only be used as last resort.
-    Uint32 start;
-    Uint32 end;
-
-    SDL_GL_SwapWindow(wnd);
-    SDL_GL_SwapWindow(wnd);
-    SDL_GL_SwapWindow(wnd);
-    SDL_GL_SwapWindow(wnd);
-    SDL_GL_SwapWindow(wnd);
-    SDL_GL_SwapWindow(wnd);
-    SDL_GL_SwapWindow(wnd);
-    SDL_GL_SwapWindow(wnd);
-    start = SDL_GetTicks();
-    SDL_GL_SwapWindow(wnd);
-    SDL_GL_SwapWindow(wnd);
-    SDL_GL_SwapWindow(wnd);
-    SDL_GL_SwapWindow(wnd);
-    end = SDL_GetTicks();
-
-    float average = 4.0 * 1000.0 / (end - start);
-
-    vsync_enabled = 1;
-    if (average > 27 && average < 33) {
-        SDL_GL_SetSwapInterval(1);
-    } else if (average > 57 && average < 63) {
-        SDL_GL_SetSwapInterval(2);
-    } else if (average > 86 && average < 94) {
-        SDL_GL_SetSwapInterval(3);
-    } else if (average > 115 && average < 125) {
-        SDL_GL_SetSwapInterval(4);
-    } else {
-        vsync_enabled = 0;
     }
 }
 
@@ -163,8 +119,18 @@ static void gfx_sdl_init(const char *game_name, bool start_in_fullscreen) {
     //SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, 4);
 
     char title[512];
-    int len = sprintf(title, "%s (%s)", game_name, GFX_API_NAME);
+    char *version;
+    #if defined(VERSION_US)
+        version = "US";
+    #elif defined(VERSION_EU)
+        version = "EU";
+    #elif defined(VERSION_JP)
+        version = "JP";
+    #elif defined(VERSION_SH)
+        version = "SH";
+    #endif
 
+    int len = sprintf(title, "%s (%s) (%s)", game_name, version, GFX_API_NAME);
     wnd = SDL_CreateWindow(title, window_width, window_height, SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE);
 
     if (start_in_fullscreen) {
@@ -174,9 +140,6 @@ static void gfx_sdl_init(const char *game_name, bool start_in_fullscreen) {
     SDL_GL_CreateContext(wnd);
 
     SDL_GL_SetSwapInterval(1);
-    test_vsync();
-    if (!vsync_enabled)
-        puts("Warning: VSync is not enabled or not working. Falling back to timer for synchronization");
 
     for (size_t i = 0; i < sizeof(windows_scancode_table) / sizeof(SDL_Scancode); i++) {
         inverted_scancode_table[windows_scancode_table[i]] = i;
@@ -187,8 +150,8 @@ static void gfx_sdl_init(const char *game_name, bool start_in_fullscreen) {
     }
 
     for (size_t i = 0; i < sizeof(scancode_rmapping_nonextended) / sizeof(scancode_rmapping_nonextended[0]); i++) {
-        inverted_scancode_table[scancode_rmapping_extended[i][0]] = inverted_scancode_table[scancode_rmapping_extended[i][1]];
-        inverted_scancode_table[scancode_rmapping_extended[i][1]] += 0x100;
+        inverted_scancode_table[scancode_rmapping_nonextended[i][0]] = inverted_scancode_table[scancode_rmapping_nonextended[i][1]];
+        inverted_scancode_table[scancode_rmapping_nonextended[i][1]] += 0x100;
     }
 }
 
@@ -243,9 +206,8 @@ static void gfx_sdl_handle_events(void) {
     SDL_Event event;
     while (SDL_PollEvent(&event)) {
         switch (event.type) {
-#ifndef TARGET_WEB
             case SDL_EVENT_KEY_DOWN:
-                if (event.key.scancode == SDLK_F10) {
+                if (event.key.scancode == SDL_SCANCODE_F10) {
                     set_fullscreen(!fullscreen_state, true);
                     break;
                 }
@@ -254,7 +216,6 @@ static void gfx_sdl_handle_events(void) {
             case SDL_EVENT_KEY_UP:
                 gfx_sdl_onkeyup(event.key.scancode);
                 break;
-#endif
             case SDL_EVENT_WINDOW_RESIZED:
                 window_width = event.window.data1;
                 window_height = event.window.data2;
@@ -270,8 +231,12 @@ static bool gfx_sdl_start_frame(void) {
 }
 
 static void sync_framerate_with_timer(void) {
-    // Number of milliseconds a frame should take (30 fps)
-    const Uint32 FRAME_TIME = 1000 / 30;
+    // Number of milliseconds a frame should take (30 fps (us/jp/sh), 25 fps (eu))
+    #if !defined(VERSION_EU)
+        const Uint32 FRAME_TIME = 1000 / 30;
+    #else
+        const Uint32 FRAME_TIME = 1000 / 25;
+    #endif
     static Uint32 last_time;
     Uint32 elapsed = SDL_GetTicks() - last_time;
 
@@ -281,10 +246,6 @@ static void sync_framerate_with_timer(void) {
 }
 
 static void gfx_sdl_swap_buffers_begin(void) {
-    if (!vsync_enabled) {
-        sync_framerate_with_timer();
-    }
-
     SDL_GL_SwapWindow(wnd);
 }
 
